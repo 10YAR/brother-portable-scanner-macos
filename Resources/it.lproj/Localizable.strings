@@ -122,7 +122,7 @@
 "Installé" = "Installato";
 "Non installé" = "Non installato";
 "Scanner détecté : %@" = "Scanner rilevato: %@";
-"Installez le logiciel Brother de votre scanner (il contient le pilote), puis cliquez sur Vérifier à nouveau. L'application DSmobileCapture peut ensuite être supprimée : seul le pilote est utilisé." = "Installa il software Brother del tuo scanner (contiene il driver), poi fai clic su Controlla di nuovo. In seguito puoi eliminare l'app DSmobileCapture: viene usato solo il driver.";
+"Installez le logiciel Brother de votre scanner : il contient le pilote et une extension système, que macOS vous demandera d'autoriser. Cliquez ensuite sur Vérifier à nouveau. L'application DSmobileCapture elle-même peut être supprimée après l'installation." = "Installa il software Brother del tuo scanner: contiene il driver e un'estensione di sistema, che macOS ti chiederà di autorizzare. Poi fai clic su Controlla di nuovo. L'app DSmobileCapture può essere eliminata dopo l'installazione.";
 "Ouvrir la page de téléchargement Brother" = "Apri la pagina di download Brother";
 "Composant Apple qui permet au pilote du scanner, prévu pour les Mac Intel, de fonctionner sur ce Mac." = "Componente Apple che consente al driver dello scanner, creato per i Mac Intel, di funzionare su questo Mac.";
 "Installation de Rosetta…" = "Installazione di Rosetta…";
@@ -131,3 +131,9 @@
 "L'installation de Rosetta a échoué. Ouvrez le Terminal et lancez : softwareupdate --install-rosetta" = "Impossibile installare Rosetta. Apri Terminale ed esegui: softwareupdate --install-rosetta";
 "Vérifier à nouveau" = "Controlla di nuovo";
 "Fermer" = "Chiudi";
+"Extension système Brother" = "Estensione di sistema Brother";
+"Installée" = "Installata";
+"Non installée" = "Non installata";
+"Pas activée" = "Non attivata";
+"Le pilote en a besoin pour dialoguer avec le scanner. Elle est installée par le logiciel Brother, en même temps que le pilote." = "Il driver ne ha bisogno per comunicare con lo scanner. Viene installata dal software Brother, insieme al driver.";
+"Elle est installée mais macOS ne l'a pas activée. Ouvrez Réglages Système > Confidentialité et sécurité, autorisez le logiciel Brother, puis redémarrez le Mac." = "È installata ma macOS non l'ha attivata. Apri Impostazioni di Sistema > Privacy e sicurezza, autorizza il software Brother, poi riavvia il Mac.";

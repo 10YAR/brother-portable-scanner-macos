@@ -19,7 +19,7 @@ It exists because Brother's own DSmobileCapture can scan on recent macOS version
 - Save as multi-page **PDF**, or one **PNG** / **JPEG** per page, in a folder you choose
 - Never overwrites an existing file
 - Readable error messages (no paper, paper jam, scanner busy, driver missing…)
-- A **Requirements** window at launch when something is missing: it detects the connected Brother scanner, opens Brother's download page for its driver, and can install Rosetta for you
+- A **Requirements** window at launch when something is missing: it detects the connected Brother scanner, opens Brother's download page for its software, checks that Brother's system extension is active, and can install Rosetta for you
 - Interface in English, French, German, Spanish and Italian, switchable in the app
 
 ## Compatibility
@@ -36,10 +36,13 @@ If you try another model, please open an issue with the result.
 ## Requirements
 
 - macOS 14 or later (Apple Silicon or Intel)
-- The scanner's **TWAIN driver** installed. For DSmobile scanners it ships with Brother's DSmobileCapture and lands in `/Library/Image Capture/TWAIN Data Sources/`. Once installed, the DSmobileCapture app itself can be deleted: only the driver is used
+- **Brother's software package for the scanner**, installed once with Brother's own installer. For DSmobile scanners it installs three things:
+  - the TWAIN driver, in `/Library/Image Capture/TWAIN Data Sources/` (used by this app)
+  - a kernel extension, `/Library/Extensions/BrKernel.kext` (used by the driver to talk to the scanner; macOS asks you to allow it, and on Apple Silicon allowing kernel extensions may require changing the startup security policy, as Brother's instructions describe)
+  - the DSmobileCapture app (not used: you can delete it afterwards)
 - On Apple Silicon: **Rosetta 2**, because the DS-720D driver is Intel-only (`softwareupdate --install-rosetta`)
 
-The app checks both at launch and guides you through what is missing. Brother's driver is proprietary, so it cannot be bundled with this app: you download it from Brother.
+The app checks all of this at launch and guides you through what is missing. Brother's driver and kernel extension are proprietary, so they cannot be bundled with this app, and a kernel extension can only be installed by an administrator through Brother's installer: copying the driver folder alone is not enough.
 
 ## Download
 
@@ -125,7 +128,8 @@ Copy `Resources/en.lproj` to `<code>.lproj`, translate the right-hand side of ea
 | Symptom | What to do |
 |---|---|
 | "DSmobileCapture is open and is using the scanner" | Quit DSmobileCapture (Cmd+Q) |
-| "No TWAIN scanner driver is installed" | Install Brother's driver package for your model |
+| "No TWAIN scanner driver is installed" | Install Brother's software package for your model |
+| Requirements window says the Brother system extension is "Not enabled" | Allow it in System Settings > Privacy & Security, then restart |
 | "Rosetta is not installed" | Run `softwareupdate --install-rosetta` |
 | "The scanner is not responding" | Close other scanning apps, unplug and replug the scanner |
 | First scan after a rebuild takes ~15 s to connect | Normal: Rosetta retranslates the engine once |

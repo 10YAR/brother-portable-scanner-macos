@@ -24,6 +24,7 @@ struct RequirementsView: View {
             requirementBox(
                 title: L("Pilote du scanner"),
                 met: status.driverInstalled,
+                state: status.driverInstalled ? L("Installé") : L("Non installé"),
                 detail: status.driverInstalled ? status.drivers.joined(separator: ", ") : nil
             ) {
                 if !status.driverInstalled {
@@ -31,7 +32,7 @@ struct RequirementsView: View {
                         Text(L("Scanner détecté : %@", device))
                             .font(.callout).bold()
                     }
-                    Text("Installez le logiciel Brother de votre scanner (il contient le pilote), puis cliquez sur Vérifier à nouveau. L'application DSmobileCapture peut ensuite être supprimée : seul le pilote est utilisé.")
+                    Text("Installez le logiciel Brother de votre scanner : il contient le pilote et une extension système, que macOS vous demandera d'autoriser. Cliquez ensuite sur Vérifier à nouveau. L'application DSmobileCapture elle-même peut être supprimée après l'installation.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -43,9 +44,35 @@ struct RequirementsView: View {
                 }
             }
 
+            // --- Extension noyau Brother (scanners DSmobile)
+            if status.needsKernelExtension {
+                requirementBox(
+                    title: L("Extension système Brother"),
+                    met: status.kernelExtension == .loaded,
+                    state: kernelExtensionLabel(status.kernelExtension),
+                    detail: nil
+                ) {
+                    switch status.kernelExtension {
+                    case .loaded:
+                        EmptyView()
+                    case .missing:
+                        Text("Le pilote en a besoin pour dialoguer avec le scanner. Elle est installée par le logiciel Brother, en même temps que le pilote.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    case .notLoaded:
+                        Text("Elle est installée mais macOS ne l'a pas activée. Ouvrez Réglages Système > Confidentialité et sécurité, autorisez le logiciel Brother, puis redémarrez le Mac.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
             // --- Rosetta (seulement si ce Mac en a besoin)
             if status.needsRosetta {
-                requirementBox(title: "Rosetta", met: status.rosettaInstalled, detail: nil) {
+                requirementBox(title: "Rosetta", met: status.rosettaInstalled,
+                               state: status.rosettaInstalled ? L("Installé") : L("Non installé"), detail: nil) {
                     if !status.rosettaInstalled {
                         Text("Composant Apple qui permet au pilote du scanner, prévu pour les Mac Intel, de fonctionner sur ce Mac.")
                             .font(.callout)
@@ -89,7 +116,15 @@ struct RequirementsView: View {
         .frame(width: 500)
     }
 
-    private func requirementBox<Content: View>(title: String, met: Bool, detail: String?,
+    private func kernelExtensionLabel(_ state: RequirementsStatus.KernelExtensionState) -> String {
+        switch state {
+        case .loaded: return L("Installée")
+        case .notLoaded: return L("Pas activée")
+        case .missing: return L("Non installée")
+        }
+    }
+
+    private func requirementBox<Content: View>(title: String, met: Bool, state: String, detail: String?,
                                                @ViewBuilder content: () -> Content) -> some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
@@ -98,7 +133,7 @@ struct RequirementsView: View {
                         .foregroundStyle(met ? .green : .red)
                     Text(verbatim: title).font(.headline)
                     Spacer()
-                    Text(met ? L("Installé") : L("Non installé"))
+                    Text(verbatim: state)
                         .font(.callout)
                         .foregroundStyle(met ? Color.secondary : Color.red)
                 }

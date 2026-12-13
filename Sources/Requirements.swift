@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import IOKit.kext
 
 /// Ce qu'il faut sur le Mac, en plus de l'app, pour pouvoir scanner.
 struct RequirementsStatus: Equatable {
@@ -10,10 +11,21 @@ struct RequirementsStatus: Equatable {
     var rosettaInstalled: Bool
     /// Nom USB d'un appareil Brother branché, s'il y en a un (ex. « DS-720D »).
     var connectedDevice: String?
+    /// Vrai pour les scanners Brother DSmobile : leur pilote passe par une extension
+    /// noyau de Brother (BrKernel), installée par le même installeur que le pilote.
+    var needsKernelExtension: Bool
+    var kernelExtension: KernelExtensionState
+
+    enum KernelExtensionState: Equatable {
+        case loaded      // installée et active
+        case notLoaded   // présente sur le disque, mais macOS ne l'a pas chargée
+        case missing
+    }
 
     var driverInstalled: Bool { !drivers.isEmpty }
     var rosettaOK: Bool { !needsRosetta || rosettaInstalled }
-    var allMet: Bool { driverInstalled && rosettaOK }
+    var kernelExtensionOK: Bool { !needsKernelExtension || kernelExtension == .loaded }
+    var allMet: Bool { driverInstalled && rosettaOK && kernelExtensionOK }
 }
 
 enum Requirements {
@@ -22,13 +34,25 @@ enum Requirements {
         NSHomeDirectory() + "/Library/Image Capture/TWAIN Data Sources",
     ]
 
+    /// Scanners pris en charge par l'extension noyau BrKernel de Brother.
+    private static let dsMobileModels = ["DS-620", "DS-720D", "DS-820W", "DS-920DW", "MDS-820W"]
+    private static let kernelExtensionID = "com.BrKernel"
+    private static let kernelExtensionPath = "/Library/Extensions/BrKernel.kext"
+
     static func check() -> RequirementsStatus {
         let bundles = installedDriverBundles()
+        let drivers = bundles.map { $0.deletingPathExtension().lastPathComponent }
+        let device = connectedBrotherDevice()
+        let isDSMobile = (drivers + [device].compactMap { $0 }).contains { name in
+            dsMobileModels.contains { name.uppercased().contains($0) }
+        }
         var status = RequirementsStatus(
-            drivers: bundles.map { $0.deletingPathExtension().lastPathComponent },
+            drivers: drivers,
             needsRosetta: false,
             rosettaInstalled: ScanEngine.canRunIntel,
-            connectedDevice: connectedBrotherDevice()
+            connectedDevice: device,
+            needsKernelExtension: isDSMobile,
+            kernelExtension: kernelExtensionState()
         )
         #if arch(arm64)
         // Rosetta est inutile seulement si tous les pilotes installés existent en natif.
@@ -44,8 +68,22 @@ enum Requirements {
         if let simulate = UserDefaults.standard.string(forKey: "debugMissingRequirements") {
             if simulate.contains("driver") { status.drivers = [] }
             if simulate.contains("rosetta") { status.needsRosetta = true; status.rosettaInstalled = false }
+            if simulate.contains("kextoff") {
+                status.needsKernelExtension = true; status.kernelExtension = .notLoaded
+            } else if simulate.contains("kext") {
+                status.needsKernelExtension = true; status.kernelExtension = .missing
+            }
         }
         return status
+    }
+
+    /// État de l'extension noyau Brother. Lecture seule : l'app ne l'installe pas et
+    /// ne peut pas l'installer (macOS exige un administrateur et une autorisation).
+    private static func kernelExtensionState() -> RequirementsStatus.KernelExtensionState {
+        let loaded = KextManagerCopyLoadedKextInfo([kernelExtensionID] as CFArray, nil)?
+            .takeRetainedValue() as? [String: Any]
+        if loaded?[kernelExtensionID] != nil { return .loaded }
+        return FileManager.default.fileExists(atPath: kernelExtensionPath) ? .notLoaded : .missing
     }
 
     private static func installedDriverBundles() -> [URL] {
