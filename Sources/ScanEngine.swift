@@ -1,0 +1,288 @@
+import Foundation
+
+/// Architecture dans laquelle lancer le moteur de scan.
+/// Un pilote TWAIN ne se charge que dans un processus de la même architecture que lui.
+enum HelperArch: String {
+    case native   // celle du Mac (Apple Silicon ou Intel)
+    case intel    // x86_64 ; sous Rosetta sur un Mac Apple Silicon
+}
+
+/// Un pilote TWAIN installé, donc un scanner utilisable.
+struct ScannerSource: Identifiable, Equatable {
+    let name: String        // nom exact du pilote, tel que TWAIN le donne
+    let arch: HelperArch
+    var id: String { name }
+
+    /// Nom affiché : sans le suffixe technique « TWAIN ».
+    var displayName: String {
+        var text = name
+        for suffix in [" TWAIN", " Twain", " twain"] where text.hasSuffix(suffix) {
+            text = String(text.dropLast(suffix.count))
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Événements émis par l'outil `twainscan` (une ligne « @@SCAN {json} » chacun).
+enum ScanEvent {
+    case sources(names: [String])
+    case opening
+    case waitingPaper
+    case scanning
+    case status(name: String, paperLoaded: Bool?, duplex: Bool)
+    case page(url: URL, width: Int, height: Int, dpi: Double, bitsPerPixel: Int)
+    case done(pages: Int, stopped: Bool)
+    case failure(code: String, message: String)
+}
+
+/// Lance l'outil de scan (binaire universel) et traduit sa sortie en événements.
+///
+/// Garanties : les événements arrivent sur le thread principal, et chaque
+/// lancement se termine par exactement un `.done` ou un `.failure`.
+final class ScanEngine {
+    private var process: Process?
+    private var buffer = Data()
+    private var finished = true
+    private var watchdog: DispatchWorkItem?
+    private let parseQueue = DispatchQueue(label: "scannerapp.engine.parse")
+
+    /// Délai maximal sans nouvelle du pilote pendant l'ouverture du scanner.
+    private let openTimeout: TimeInterval = 25
+
+    var isRunning: Bool { process?.isRunning ?? false }
+
+    static var helperURL: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/twainscan")
+    }
+
+    /// Vrai si ce Mac peut exécuter du code Intel (Mac Intel, ou Rosetta installé).
+    static var canRunIntel: Bool {
+        #if arch(arm64)
+        return FileManager.default.fileExists(atPath: "/Library/Apple/usr/libexec/oah/libRosettaRuntime")
+        #else
+        return true
+        #endif
+    }
+
+    func run(arguments: [String], arch: HelperArch = .intel, onEvent: @escaping (ScanEvent) -> Void) {
+        precondition(Thread.isMainThread)
+        guard !isRunning else { return }
+
+        buffer.removeAll()
+        finished = false
+
+        let deliver: (ScanEvent) -> Void = { [weak self] event in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                switch event {
+                case .opening:
+                    break // la surveillance reste armée tant que le pilote n'a pas répondu
+                case .done, .failure, .status, .sources: // « status » et « sources » closent une simple interrogation
+                    self.finished = true
+                    self.cancelWatchdog()
+                default:
+                    self.cancelWatchdog()
+                }
+                onEvent(event)
+            }
+        }
+
+        guard FileManager.default.isExecutableFile(atPath: Self.helperURL.path) else {
+            deliver(.failure(code: "missing_helper",
+                             message: L("Le moteur de scan est absent de l'application. Relancez « ./build.sh ».")))
+            return
+        }
+
+        if arch == .intel && !Self.canRunIntel {
+            deliver(.failure(code: "rosetta", message: Self.rosettaMessage))
+            return
+        }
+
+        let proc = Process()
+        #if arch(arm64)
+        // /usr/bin/arch choisit la tranche du binaire universel puis laisse sa place
+        // au moteur (même PID) : les signaux d'arrêt lui parviennent donc directement.
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/arch")
+        proc.arguments = [arch == .intel ? "-x86_64" : "-arm64", Self.helperURL.path] + arguments
+        #else
+        proc.executableURL = Self.helperURL
+        proc.arguments = arguments
+        #endif
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            self?.parseQueue.async { self?.consume(data, deliver: deliver) }
+        }
+
+        proc.terminationHandler = { [weak self] finishedProc in
+            // Petit délai : laisser le temps de lire les dernières lignes de sortie.
+            self?.parseQueue.asyncAfter(deadline: .now() + 0.4) {
+                let status = finishedProc.terminationStatus
+                let crashed = finishedProc.terminationReason == .uncaughtSignal
+                let message = crashed
+                    ? L("Le pilote du scanner s'est arrêté de façon inattendue (signal %d). Débranchez puis rebranchez le scanner et réessayez.", Int(status))
+                    : L("Le moteur de scan s'est arrêté sans réponse (code %d).", Int(status))
+                deliver(.failure(code: "exit", message: message))
+                DispatchQueue.main.async {
+                    if self?.process === finishedProc { self?.process = nil }
+                }
+            }
+        }
+
+        do {
+            try proc.run()
+            process = proc
+            armWatchdog(deliver: deliver)
+        } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            let nsError = error as NSError
+            let badCPU = nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(EBADARCH)
+            let message = badCPU
+                ? Self.rosettaMessage
+                : L("Impossible de lancer le moteur de scan : %@", error.localizedDescription)
+            deliver(.failure(code: "launch", message: message))
+        }
+    }
+
+    /// Demande l'arrêt de la session. Les pages déjà reçues sont conservées.
+    func stop() {
+        guard let proc = process, proc.isRunning else { return }
+        proc.terminate()
+        let pid = proc.processIdentifier
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if let current = self?.process, current === proc, current.isRunning {
+                kill(pid, SIGKILL)
+            }
+        }
+    }
+
+    /// Arrêt immédiat (fermeture de l'application).
+    func killNow() {
+        guard let proc = process, proc.isRunning else { return }
+        kill(proc.processIdentifier, SIGKILL)
+    }
+
+    static var rosettaMessage: String {
+        L("Rosetta n'est pas installé. Le pilote de ce scanner n'existe qu'en version Intel : installez Rosetta (Terminal : softwareupdate --install-rosetta) puis relancez.")
+    }
+
+    // MARK: - Interne
+
+    private func armWatchdog(deliver: @escaping (ScanEvent) -> Void) {
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, !self.finished, let proc = self.process, proc.isRunning else { return }
+            deliver(.failure(code: "hang",
+                             message: L("Le scanner ne répond pas. Vérifiez qu'aucune autre application de scan n'est ouverte, puis débranchez et rebranchez le scanner.")))
+            kill(proc.processIdentifier, SIGKILL)
+        }
+        watchdog = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + openTimeout, execute: item)
+    }
+
+    private func cancelWatchdog() {
+        watchdog?.cancel()
+        watchdog = nil
+    }
+
+    private func consume(_ data: Data, deliver: (ScanEvent) -> Void) {
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let lineData = buffer.subdata(in: buffer.startIndex..<newline)
+            buffer.removeSubrange(buffer.startIndex...newline)
+            guard let line = String(data: lineData, encoding: .utf8),
+                  line.hasPrefix("@@SCAN "),
+                  let json = line.dropFirst(7).data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+                  let event = Self.decode(object)
+            else { continue }
+            deliver(event)
+        }
+    }
+
+    private static func decode(_ o: [String: Any]) -> ScanEvent? {
+        switch o["event"] as? String {
+        case "sources":
+            let items = o["sources"] as? [[String: Any]] ?? []
+            return .sources(names: items.compactMap { $0["name"] as? String })
+        case "opening":
+            return .opening
+        case "waiting_paper":
+            return .waitingPaper
+        case "scanning":
+            return .scanning
+        case "status":
+            return .status(name: o["name"] as? String ?? "Scanner",
+                           paperLoaded: o["paperLoaded"] as? Bool,
+                           duplex: o["duplex"] as? Bool ?? false)
+        case "page":
+            guard let path = o["path"] as? String else { return nil }
+            return .page(url: URL(fileURLWithPath: path),
+                         width: o["width"] as? Int ?? 0,
+                         height: o["height"] as? Int ?? 0,
+                         dpi: o["dpi"] as? Double ?? 200,
+                         bitsPerPixel: o["bitsPerPixel"] as? Int ?? 24)
+        case "done":
+            return .done(pages: o["pages"] as? Int ?? 0, stopped: o["stopped"] as? Bool ?? false)
+        case "error":
+            let code = o["code"] as? String ?? "unknown"
+            return .failure(code: code,
+                            message: localizedMessage(code: code,
+                                                      conditionCode: o["cc"] as? Int ?? 0,
+                                                      fallback: o["message"] as? String))
+        default:
+            return nil // traces de débogage, etc.
+        }
+    }
+
+    /// Message d'erreur dans la langue de l'utilisateur, d'après le code renvoyé par
+    /// le moteur (qui, lui, ne parle que français).
+    private static func localizedMessage(code: String, conditionCode: Int, fallback: String?) -> String {
+        switch code {
+        case "busy":
+            return L("DSmobileCapture est ouvert et occupe le scanner. Quittez-le (Cmd+Q) puis réessayez.")
+        case "dsm":
+            return L("Impossible d'initialiser TWAIN sur ce Mac.")
+        case "no_driver":
+            return L("Aucun pilote de scanner TWAIN n'est installé. Installez le pilote du fabricant (pour un Brother DSmobile : il est livré avec DSmobileCapture).")
+        case "no_source":
+            return L("Le pilote de ce scanner n'est plus installé.")
+        case "open", "offline":
+            return L("Scanner introuvable. Vérifiez qu'il est branché et allumé.")
+        case "no_paper":
+            return L("Aucune feuille détectée. Insérez une page dans le scanner puis relancez.")
+        case "setting":
+            return L("Le scanner a refusé un réglage.")
+        case "cancelled":
+            return L("Scan annulé.")
+        case "closed":
+            return L("Le pilote du scanner a interrompu le scan.")
+        case "timeout":
+            return L("Le scanner n'a rien envoyé. Vérifiez que la feuille est bien engagée.")
+        case "format":
+            return L("Le scanner a renvoyé un format d'image inattendu.")
+        case "empty":
+            return L("Le scanner a renvoyé une image vide.")
+        case "write":
+            return L("Impossible d'écrire l'image temporaire sur le disque.")
+        case "enable", "imageinfo", "transfer":
+            // Codes de condition TWAIN (TWCC_*).
+            switch conditionCode {
+            case 20: return L("Bourrage papier. Ouvrez le scanner, retirez la feuille et réessayez.")
+            case 21: return L("Plusieurs feuilles ont été entraînées en même temps.")
+            case 23: return L("Le scanner ne répond plus. Vérifiez le câble USB.")
+            case 2: return L("Mémoire insuffisante pour ce scan. Essayez une résolution plus basse.")
+            case 4: return L("Le scanner est déjà utilisé par une autre application.")
+            default: return L("Erreur du pilote du scanner (code %d).", conditionCode)
+            }
+        default:
+            return fallback ?? L("Erreur inconnue du scanner.")
+        }
+    }
+}
