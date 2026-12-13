@@ -1,0 +1,112 @@
+import Foundation
+import IOKit
+
+/// Ce qu'il faut sur le Mac, en plus de l'app, pour pouvoir scanner.
+struct RequirementsStatus: Equatable {
+    /// Pilotes TWAIN installés (noms des paquets .ds, sans extension).
+    var drivers: [String]
+    /// Vrai si le Mac a besoin de Rosetta pour charger le pilote (Apple Silicon + pilote Intel).
+    var needsRosetta: Bool
+    var rosettaInstalled: Bool
+    /// Nom USB d'un appareil Brother branché, s'il y en a un (ex. « DS-720D »).
+    var connectedDevice: String?
+
+    var driverInstalled: Bool { !drivers.isEmpty }
+    var rosettaOK: Bool { !needsRosetta || rosettaInstalled }
+    var allMet: Bool { driverInstalled && rosettaOK }
+}
+
+enum Requirements {
+    private static let driverFolders = [
+        "/Library/Image Capture/TWAIN Data Sources",
+        NSHomeDirectory() + "/Library/Image Capture/TWAIN Data Sources",
+    ]
+
+    static func check() -> RequirementsStatus {
+        let bundles = installedDriverBundles()
+        var status = RequirementsStatus(
+            drivers: bundles.map { $0.deletingPathExtension().lastPathComponent },
+            needsRosetta: false,
+            rosettaInstalled: ScanEngine.canRunIntel,
+            connectedDevice: connectedBrotherDevice()
+        )
+        #if arch(arm64)
+        // Rosetta est inutile seulement si tous les pilotes installés existent en natif.
+        // Sans aucun pilote on l'annonce quand même : ceux des Brother DSmobile sont Intel.
+        let allNative = !bundles.isEmpty && bundles.allSatisfy { url in
+            Bundle(url: url)?.executableArchitectures?.contains(NSNumber(value: NSBundleExecutableArchitectureARM64)) ?? false
+        }
+        status.needsRosetta = !allNative
+        #endif
+
+        // Aide au développement : simuler un prérequis manquant pour voir la fenêtre.
+        //   open "…app" --args -debugMissingRequirements driver,rosetta
+        if let simulate = UserDefaults.standard.string(forKey: "debugMissingRequirements") {
+            if simulate.contains("driver") { status.drivers = [] }
+            if simulate.contains("rosetta") { status.needsRosetta = true; status.rosettaInstalled = false }
+        }
+        return status
+    }
+
+    private static func installedDriverBundles() -> [URL] {
+        var found: [URL] = []
+        for folder in driverFolders {
+            let url = URL(fileURLWithPath: folder)
+            let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+            found.append(contentsOf: items.filter { $0.pathExtension.lowercased() == "ds" })
+        }
+        return found.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Cherche un appareil USB du fabricant Brother (identifiant 0x04F9).
+    private static func connectedBrotherDevice() -> String? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+
+        var name: String?
+        while true {
+            let service = IOIteratorNext(iterator)
+            if service == 0 { break }
+            defer { IOObjectRelease(service) }
+            let vendor = IORegistryEntryCreateCFProperty(service, "idVendor" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? NSNumber
+            guard vendor?.intValue == 0x04F9 else { continue }
+            if let product = IORegistryEntryCreateCFProperty(service, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? String {
+                name = product.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return name
+    }
+
+    /// Page officielle Brother où télécharger le logiciel (donc le pilote) du scanner.
+    /// Le pilote appartient à Brother : il ne peut pas être fourni avec cette app.
+    static func downloadPage(for device: String?) -> URL {
+        if let device, device.uppercased().contains("DS-720D") {
+            return URL(string: "https://support.brother.com/g/b/downloadtop.aspx?c=us&lang=en&prod=ds720d_all")!
+        }
+        return URL(string: "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&content=dl")!
+    }
+
+    /// Installe Rosetta avec l'outil d'Apple. `completion` reçoit vrai en cas de succès.
+    static func installRosetta(completion: @escaping (Bool) -> Void) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/softwareupdate")
+        process.arguments = ["--install-rosetta", "--agree-to-license"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { finished in
+            DispatchQueue.main.async {
+                completion(finished.terminationStatus == 0 && ScanEngine.canRunIntel)
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            completion(false)
+        }
+    }
+}

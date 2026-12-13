@@ -51,6 +51,12 @@ final class ScanModel: ObservableObject {
     @Published var savedURLs: [URL] = []
     @Published var hasUnsavedPages = false
 
+    /// Prérequis à installer en dehors de l'app (pilote du scanner, Rosetta).
+    @Published var requirements = Requirements.check()
+    @Published var showRequirements = false
+    @Published var installingRosetta = false
+    @Published var rosettaInstallFailed = false
+
     private let scanEngine = ScanEngine()
     private let statusEngine = ScanEngine()
     private let listEngine = ScanEngine()
@@ -86,8 +92,13 @@ final class ScanModel: ObservableObject {
     // MARK: - État du scanner
 
     /// Recherche les pilotes installés, puis interroge le scanner choisi.
-    func refreshScannerStatus() {
+    /// `showRequirementsIfMissing` : ouvrir la fenêtre « Prérequis » s'il manque quelque chose.
+    func refreshScannerStatus(showRequirementsIfMissing: Bool = false) {
         guard phase == .idle, scannerState != .checking else { return }
+        requirements = Requirements.check()
+        if showRequirementsIfMissing && !requirements.allMet {
+            showRequirements = true
+        }
         scannerState = .checking
         scannerText = L("Recherche du scanner…")
         discoverSources { [weak self] found, problem in
@@ -102,6 +113,25 @@ final class ScanModel: ObservableObject {
                 return
             }
             self.checkSelectedSource()
+        }
+    }
+
+    /// Bouton « Vérifier à nouveau » de la fenêtre « Prérequis ».
+    func recheckRequirements() {
+        requirements = Requirements.check()
+        if requirements.allMet { showRequirements = false }
+        refreshScannerStatus()
+    }
+
+    func installRosetta() {
+        guard !installingRosetta else { return }
+        installingRosetta = true
+        rosettaInstallFailed = false
+        Requirements.installRosetta { [weak self] succeeded in
+            guard let self else { return }
+            self.installingRosetta = false
+            self.rosettaInstallFailed = !succeeded
+            self.recheckRequirements()
         }
     }
 

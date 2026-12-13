@@ -29,7 +29,11 @@ struct ContentView: View {
                 .frame(width: 180)
         }
         .frame(minWidth: 980, minHeight: 660)
-        .onAppear { model.refreshScannerStatus() }
+        .onAppear { model.refreshScannerStatus(showRequirementsIfMissing: true) }
+        .sheet(isPresented: $model.showRequirements) {
+            RequirementsView()
+                .environmentObject(model)
+        }
         .alert("Une erreur est survenue", isPresented: Binding(
             get: { model.alertMessage != nil },
             set: { if !$0 { model.alertMessage = nil } }
@@ -102,6 +106,15 @@ struct ContentView: View {
                 .buttonStyle(.borderless)
                 .help("Vérifier à nouveau le scanner")
                 .disabled(model.isBusy || model.scannerState == .checking)
+            }
+
+            if !model.requirements.allMet {
+                Button {
+                    model.showRequirements = true
+                } label: {
+                    Label("Prérequis…", systemImage: "wrench.and.screwdriver")
+                }
+                .disabled(model.isBusy)
             }
 
             if model.sources.count > 1 {

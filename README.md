@@ -19,6 +19,7 @@ It exists because Brother's own DSmobileCapture can scan on recent macOS version
 - Save as multi-page **PDF**, or one **PNG** / **JPEG** per page, in a folder you choose
 - Never overwrites an existing file
 - Readable error messages (no paper, paper jam, scanner busy, driver missing…)
+- A **Requirements** window at launch when something is missing: it detects the connected Brother scanner, opens Brother's download page for its driver, and can install Rosetta for you
 - Interface in English, French, German, Spanish and Italian, switchable in the app
 
 ## Compatibility
@@ -35,8 +36,10 @@ If you try another model, please open an issue with the result.
 ## Requirements
 
 - macOS 14 or later (Apple Silicon or Intel)
-- The scanner's **TWAIN driver** installed. For DSmobile scanners it ships with Brother's DSmobileCapture and lands in `/Library/Image Capture/TWAIN Data Sources/`
+- The scanner's **TWAIN driver** installed. For DSmobile scanners it ships with Brother's DSmobileCapture and lands in `/Library/Image Capture/TWAIN Data Sources/`. Once installed, the DSmobileCapture app itself can be deleted: only the driver is used
 - On Apple Silicon: **Rosetta 2**, because the DS-720D driver is Intel-only (`softwareupdate --install-rosetta`)
+
+The app checks both at launch and guides you through what is missing. Brother's driver is proprietary, so it cannot be bundled with this app: you download it from Brother.
 
 ## Download
 
