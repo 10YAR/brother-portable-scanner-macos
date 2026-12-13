@@ -10,6 +10,11 @@
 #                                     italien). L'app suit la langue de macOS ; anglais
 #                                     pour toute autre langue.
 #
+# Options (variables d'environnement) :
+#   UNIVERSAL=1    interface compilée pour Apple Silicon ET Intel (utilisé pour les releases)
+#   VERSION=1.2.0  numéro de version inscrit dans l'app (défaut : 1.0)
+#   BUILD_NUMBER=7 numéro de build (défaut : 1)
+#
 # Prérequis : Xcode ou les Command Line Tools (xcode-select --install).
 # Rien n'est installé ni modifié en dehors du dossier build/.
 
@@ -21,7 +26,13 @@ EXECUTABLE="BrotherPortableScanner"
 BUNDLE_ID="io.github.10yar.BrotherPortableScanner"
 APP="build/$APP_NAME.app"
 MIN_MACOS="14.0"
-ARCH="$(uname -m)"
+VERSION="${VERSION:-1.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  ARCHS=(arm64 x86_64)
+else
+  ARCHS=("$(uname -m)")
+fi
 
 for tool in clang swiftc codesign; do
   if ! xcrun --find "$tool" >/dev/null 2>&1; then
@@ -67,11 +78,22 @@ xcrun clang -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -O2 -fobjc-arc \
   -framework Cocoa -framework CoreServices -framework ImageIO -framework TWAIN \
   -o "$APP/Contents/Helpers/twainscan"
 
-echo "==> Interface SwiftUI ($ARCH)"
-xcrun swiftc -O -swift-version 5 -parse-as-library \
-  -target "${ARCH}-apple-macos${MIN_MACOS}" \
-  Sources/*.swift \
-  -o "$APP/Contents/MacOS/$EXECUTABLE"
+echo "==> Interface SwiftUI (${ARCHS[*]})"
+SLICES=()
+for arch in "${ARCHS[@]}"; do
+  slice="build/.interface-$arch"
+  xcrun swiftc -O -swift-version 5 -parse-as-library \
+    -target "${arch}-apple-macos${MIN_MACOS}" \
+    Sources/*.swift \
+    -o "$slice"
+  SLICES+=("$slice")
+done
+if (( ${#SLICES[@]} > 1 )); then
+  xcrun lipo -create "${SLICES[@]}" -output "$APP/Contents/MacOS/$EXECUTABLE"
+else
+  cp "${SLICES[1]}" "$APP/Contents/MacOS/$EXECUTABLE"
+fi
+rm -f "${SLICES[@]}"
 
 echo "==> Info.plist"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -85,8 +107,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>${EXECUTABLE}</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
   <array>
@@ -106,5 +128,5 @@ codesign --force --sign - "$APP/Contents/Helpers/twainscan"
 codesign --force --sign - "$APP"
 
 echo
-echo "Terminé : $APP"
+echo "Terminé : $APP (version $VERSION, ${ARCHS[*]})"
 echo "Lancer  : open \"$APP\""
