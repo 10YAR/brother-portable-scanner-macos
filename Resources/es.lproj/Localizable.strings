@@ -174,3 +174,4 @@
 "Aucun logiciel Brother n'est nécessaire pour ce modèle : l'app le pilote directement (moteur natif, expérimental). Branchez le scanner, puis cliquez sur Vérifier à nouveau." = "Este modelo no necesita ningún software de Brother: la app lo controla directamente (motor nativo, experimental). Conecte el escáner y haga clic en Comprobar de nuevo.";
 "Pour un autre scanner Brother, le pilote du fabricant est nécessaire :" = "Para otro escáner Brother se necesita el controlador del fabricante:";
 "Le scanner est réservé au moteur sans pilote Brother. Pour utiliser le pilote Brother, débranchez puis rebranchez le scanner." = "El escáner está reservado para el motor sin controlador Brother. Para usar el controlador Brother, desconecte el escáner y vuelva a conectarlo.";
+"En attente de macOS… Si une demande d'accès s'affiche, répondez-y pour continuer." = "Esperando a macOS… Si aparece una solicitud de acceso, respóndala para continuar.";

@@ -71,8 +71,11 @@ final class ScanEngine {
     private var watchdog: DispatchWorkItem?
     private let parseQueue = DispatchQueue(label: "scannerapp.engine.parse")
 
-    /// Délai maximal sans nouvelle du pilote pendant l'ouverture du scanner.
-    private let openTimeout: TimeInterval = 25
+    /// Délai maximal sans nouvelle du moteur pendant l'ouverture du scanner.
+    /// Moteur natif : macOS peut afficher une demande d'accès (« volume amovible »)
+    /// qui bloque le moteur tant que l'utilisateur n'a pas répondu. Il ne faut pas
+    /// le couper pendant ce temps, d'où un délai bien plus long.
+    private var openTimeout: TimeInterval { tool == .native ? 180 : 25 }
 
     var isRunning: Bool { process?.isRunning ?? false }
 

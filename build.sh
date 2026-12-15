@@ -58,6 +58,8 @@ for dir in Resources/*.lproj; do
   lang="${dir:t:r}"
   file="$dir/Localizable.strings"
   plutil -lint -s "$file" || { echo "Erreur : $file est mal formé." >&2; exit 1; }
+  # Texte de la demande d'accès de macOS (moteur natif) : une traduction par langue.
+  plutil -lint -s "$dir/InfoPlist.strings" || { echo "Erreur : $dir/InfoPlist.strings absent ou mal formé." >&2; exit 1; }
   if ! diff <(string_keys Resources/fr.lproj/Localizable.strings) <(string_keys "$file") >/dev/null; then
     echo "Erreur : $file n'a pas les mêmes textes que le français :" >&2
     diff <(string_keys Resources/fr.lproj/Localizable.strings) <(string_keys "$file") >&2 || true
@@ -138,6 +140,7 @@ $(for l in "${LANGS[@]}"; do echo "    <string>$l</string>"; done)
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSRemovableVolumesUsageDescription</key><string>The Brother DS-720D scanner presents itself to macOS as a USB drive. The app only talks to the scanner: it does not read or write any file.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

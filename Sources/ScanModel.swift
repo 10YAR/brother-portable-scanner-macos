@@ -170,6 +170,10 @@ final class ScanModel: ObservableObject {
         source.isBrotherDS720DDriver && NativeService.scannerReservedForNativeEngine
     }
 
+    private var waitingForMacOSText: String {
+        L("En attente de macOS… Si une demande d'accès s'affiche, répondez-y pour continuer.")
+    }
+
     private var nativeReservationMessage: String {
         L("Le scanner est réservé au moteur sans pilote Brother. Pour utiliser le pilote Brother, débranchez puis rebranchez le scanner.")
     }
@@ -182,6 +186,15 @@ final class ScanModel: ObservableObject {
             return
         }
         let arguments = source.isNative ? ["status"] : ["status", "--source", source.name]
+        if source.isNative {
+            // Pas de réponse rapide : macOS attend probablement que l'utilisateur
+            // réponde à sa demande d'accès. On le dit au lieu de paraître bloqué.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.scannerState == .checking, self.statusEngine.isRunning,
+                      self.selectedSource?.isNative == true else { return }
+                self.scannerText = self.waitingForMacOSText
+            }
+        }
         statusEngine.run(arguments: arguments, arch: source.arch, tool: source.tool) { [weak self] event in
             guard let self else { return }
             switch event {
@@ -332,6 +345,12 @@ final class ScanModel: ObservableObject {
         if duplex && duplexAvailable { arguments.append("--duplex") }
         scanEngine.run(arguments: arguments, arch: source.arch, tool: source.tool) { [weak self] event in
             self?.handle(event)
+        }
+        if source.isNative {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.phase == .opening, self.scanEngine.isRunning else { return }
+                self.statusText = self.waitingForMacOSText
+            }
         }
     }
 

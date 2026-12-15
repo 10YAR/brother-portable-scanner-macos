@@ -1,0 +1,2 @@
+/* Texte affiché par macOS dans sa demande d'accès aux volumes amovibles. */
+"NSRemovableVolumesUsageDescription" = "Le scanner Brother DS-720D se présente à macOS comme une clé USB. L'app dialogue seulement avec le scanner : elle ne lit et n'écrit aucun fichier.";

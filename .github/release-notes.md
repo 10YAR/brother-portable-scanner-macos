@@ -1,6 +1,10 @@
-## What's new
+## What's new in 1.2.1
 
-- **Brother DS-720D without any Brother software.** The app now talks to the DS-720D directly: no Brother driver, no kernel extension, no Rosetta. This native engine is new and **experimental**; it replaces Brother's driver for this model.
+- The first time the app reaches a DS-720D, macOS asks whether it may access a "removable volume" (the scanner presents itself as a USB drive). The request now explains why, and while it is on screen the app says "Waiting for macOS…" instead of wrongly reporting that the scanner is not responding. Click **Allow**; the app then connects by itself. macOS asks again after each update, because the app is not signed with an Apple Developer ID.
+
+## Since 1.2.0
+
+- **Brother DS-720D without any Brother software.** The app talks to the DS-720D directly: no Brother driver, no kernel extension, no Rosetta. This native engine is new and **experimental**; it replaces Brother's driver for this model.
 - macOS asks for an administrator password to let the app reach the scanner each time it is plugged in. **Stop asking…** installs a small optional service so that it is asked only once; **Uninstall…** removes it.
 - A read-only diagnostic for owners of other DSmobile models (`novascan probe`, see the README).
 
