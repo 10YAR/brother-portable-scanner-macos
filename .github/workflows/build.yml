@@ -39,7 +39,8 @@ jobs:
           APP="build/Brother Portable Scanner.app"
           plutil -lint "$APP/Contents/Info.plist"
           codesign --verify --deep --strict "$APP"
-          for binary in "$APP/Contents/MacOS/BrotherPortableScanner" "$APP/Contents/Helpers/twainscan"; do
+          for binary in "$APP/Contents/MacOS/BrotherPortableScanner" "$APP/Contents/Helpers/twainscan" \
+                        "$APP/Contents/Helpers/novascan" "$APP/Contents/Helpers/novaprepared"; do
             archs="$(lipo -archs "$binary")"
             echo "$binary: $archs"
             [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]

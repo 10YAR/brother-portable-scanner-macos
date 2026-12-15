@@ -15,6 +15,8 @@ struct RequirementsStatus: Equatable {
     /// noyau de Brother (BrKernel), installée par le même installeur que le pilote.
     var needsKernelExtension: Bool
     var kernelExtension: KernelExtensionState
+    /// Vrai si un DS-720D est branché : le moteur natif sait le piloter sans rien de Brother.
+    var nativeCapable = false
 
     enum KernelExtensionState: Equatable {
         case loaded      // installée et active
@@ -25,7 +27,59 @@ struct RequirementsStatus: Equatable {
     var driverInstalled: Bool { !drivers.isEmpty }
     var rosettaOK: Bool { !needsRosetta || rosettaInstalled }
     var kernelExtensionOK: Bool { !needsKernelExtension || kernelExtension == .loaded }
-    var allMet: Bool { driverInstalled && rosettaOK && kernelExtensionOK }
+    /// Vrai si la voie classique (pilote du fabricant) est complète.
+    var driverRouteMet: Bool { driverInstalled && rosettaOK && kernelExtensionOK }
+    var allMet: Bool { driverRouteMet || nativeCapable }
+}
+
+/// Service d'autorisation du moteur natif (Helper/novaprepared.m). Facultatif :
+/// installé à la demande de l'utilisateur, il libère le DS-720D sans mot de passe.
+enum NativeService {
+    enum State: Equatable {
+        case notInstalled
+        case installed
+        case outdated   // installé, mais différent de la version fournie avec cette app
+    }
+
+    static let name = "io.github.10yar.BrotherPortableScanner.usbprepare"
+    static let binaryPath = "/Library/PrivilegedHelperTools/" + name
+    static let plistPath = "/Library/LaunchDaemons/" + name + ".plist"
+
+    /// Vrai si un DS-720D est branché mais détaché du pilote de stockage de macOS,
+    /// c'est-à-dire réservé au moteur natif. Dans cet état le pilote Brother ne peut
+    /// pas l'initialiser : il affiche sa propre fenêtre « Initialize failed » et
+    /// reste bloqué en tenant le scanner. Il ne faut donc pas le lancer.
+    static var scannerReservedForNativeEngine: Bool {
+        let match = IOServiceMatching("IOUSBHostInterface") as NSMutableDictionary
+        match["IOPropertyMatch"] = ["idVendor": 0x04F9, "idProduct": 0x60E2, "bInterfaceClass": 8]
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, match, &iterator) == KERN_SUCCESS else { return false }
+        defer { IOObjectRelease(iterator) }
+        let interface = IOIteratorNext(iterator)
+        guard interface != 0 else { return false }
+        defer { IOObjectRelease(interface) }
+
+        var children: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(interface, kIOServicePlane, &children) == KERN_SUCCESS else { return false }
+        defer { IOObjectRelease(children) }
+        while true {
+            let child = IOIteratorNext(children)
+            if child == 0 { break }
+            defer { IOObjectRelease(child) }
+            var name = [CChar](repeating: 0, count: 128)
+            if IOObjectGetClass(child, &name) == KERN_SUCCESS, String(cString: name).contains("MassStorage") {
+                return false   // le pilote de stockage est là : le pilote Brother peut travailler
+            }
+        }
+        return true
+    }
+
+    static var state: State {
+        let files = FileManager.default
+        guard files.fileExists(atPath: binaryPath), files.fileExists(atPath: plistPath) else { return .notInstalled }
+        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/novaprepared").path
+        return files.contentsEqual(atPath: binaryPath, andPath: bundled) ? .installed : .outdated
+    }
 }
 
 enum Requirements {
@@ -52,7 +106,8 @@ enum Requirements {
             rosettaInstalled: ScanEngine.canRunIntel,
             connectedDevice: device,
             needsKernelExtension: isDSMobile,
-            kernelExtension: kernelExtensionState()
+            kernelExtension: kernelExtensionState(),
+            nativeCapable: device?.uppercased() == "DS-720D"
         )
         #if arch(arm64)
         // Rosetta est inutile seulement si tous les pilotes installés existent en natif.
@@ -65,8 +120,10 @@ enum Requirements {
 
         // Aide au développement : simuler un prérequis manquant pour voir la fenêtre.
         //   open "…app" --args -debugMissingRequirements driver,rosetta
+        //   (driver, rosetta, kext, kextoff, nodevice = aucun scanner branché)
         if let simulate = UserDefaults.standard.string(forKey: "debugMissingRequirements") {
             if simulate.contains("driver") { status.drivers = [] }
+            if simulate.contains("nodevice") { status.connectedDevice = nil; status.nativeCapable = false }
             if simulate.contains("rosetta") { status.needsRosetta = true; status.rosettaInstalled = false }
             if simulate.contains("kextoff") {
                 status.needsKernelExtension = true; status.kernelExtension = .notLoaded

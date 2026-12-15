@@ -2,11 +2,17 @@ import SwiftUI
 import AppKit
 
 /// Fenêtre affichée au lancement quand il manque quelque chose pour scanner.
+///
+/// Deux voies possibles : le Brother DS-720D, que l'app pilote directement sans
+/// rien installer (moteur natif), et les autres scanners, qui demandent le pilote
+/// du fabricant.
 struct RequirementsView: View {
     @EnvironmentObject private var model: ScanModel
 
     var body: some View {
         let status = model.requirements
+        // Aucun scanner Brother branché : on ne sait pas encore quelle voie s'applique.
+        let nothingConnected = status.connectedDevice == nil
 
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
@@ -15,9 +21,38 @@ struct RequirementsView: View {
                     .foregroundStyle(status.allMet ? .green : .orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Prérequis").font(.title2).bold()
-                    Text(status.allMet ? L("Tout est prêt.") : L("Il manque un composant pour pouvoir scanner."))
+                    Text(status.allMet ? L("Tout est prêt.")
+                         : nothingConnected && !status.driverInstalled ? L("Branchez votre scanner pour commencer.")
+                         : L("Il manque un composant pour pouvoir scanner."))
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            // --- Brother DS-720D : rien à installer
+            if nothingConnected && !status.driverRouteMet {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "cable.connector")
+                                .foregroundStyle(.blue)
+                            Text(verbatim: "Brother DS-720D").font(.headline)
+                            Spacer()
+                            Text("Rien à installer")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Aucun logiciel Brother n'est nécessaire pour ce modèle : l'app le pilote directement (moteur natif, expérimental). Branchez le scanner, puis cliquez sur Vérifier à nouveau.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+                Text("Pour un autre scanner Brother, le pilote du fabricant est nécessaire :")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             // --- Pilote du scanner

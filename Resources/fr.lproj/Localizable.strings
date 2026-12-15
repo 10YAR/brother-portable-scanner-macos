@@ -137,3 +137,40 @@
 "Pas activée" = "Pas activée";
 "Le pilote en a besoin pour dialoguer avec le scanner. Elle est installée par le logiciel Brother, en même temps que le pilote." = "Le pilote en a besoin pour dialoguer avec le scanner. Elle est installée par le logiciel Brother, en même temps que le pilote.";
 "Elle est installée mais macOS ne l'a pas activée. Ouvrez Réglages Système > Confidentialité et sécurité, autorisez le logiciel Brother, puis redémarrez le Mac." = "Elle est installée mais macOS ne l'a pas activée. Ouvrez Réglages Système > Confidentialité et sécurité, autorisez le logiciel Brother, puis redémarrez le Mac.";
+
+/* Moteur natif (DS-720D sans pilote Brother) */
+"Brother DS-720D (pilote Brother)" = "Brother DS-720D (pilote Brother)";
+"Autorisation administrateur nécessaire : sans le pilote Brother, macOS doit d'abord libérer le scanner. À refaire après chaque branchement." = "Autorisation administrateur nécessaire : sans le pilote Brother, macOS doit d'abord libérer le scanner. À refaire après chaque branchement.";
+"Autoriser…" = "Autoriser…";
+"Autorisation en cours…" = "Autorisation en cours…";
+"Brother Portable Scanner doit libérer le scanner DS-720D du pilote de stockage de macOS." = "Brother Portable Scanner doit libérer le scanner DS-720D du pilote de stockage de macOS.";
+"L'autorisation a échoué. Débranchez puis rebranchez le scanner et réessayez." = "L'autorisation a échoué. Débranchez puis rebranchez le scanner et réessayez.";
+"macOS refuse l'accès au scanner. Vérifiez les autorisations de l'app dans Réglages Système > Confidentialité et sécurité." = "macOS refuse l'accès au scanner. Vérifiez les autorisations de l'app dans Réglages Système > Confidentialité et sécurité.";
+"Le scanner est resté verrouillé par une opération précédente. Débranchez-le puis rebranchez-le." = "Le scanner est resté verrouillé par une opération précédente. Débranchez-le puis rebranchez-le.";
+"Le scanner demande un étalonnage, que le moteur natif ne sait pas encore faire." = "Le scanner demande un étalonnage, que le moteur natif ne sait pas encore faire.";
+"Ce scanner n'est pas reconnu par le moteur natif." = "Ce scanner n'est pas reconnu par le moteur natif.";
+"Le scanner a signalé une erreur. Vérifiez qu'aucune feuille n'est coincée, puis réessayez." = "Le scanner a signalé une erreur. Vérifiez qu'aucune feuille n'est coincée, puis réessayez.";
+"La liaison USB avec le scanner a été interrompue. Débranchez puis rebranchez le scanner." = "La liaison USB avec le scanner a été interrompue. Débranchez puis rebranchez le scanner.";
+
+/* Service d'autorisation du moteur natif */
+"Ne plus demander…" = "Ne plus demander…";
+"Installer le service d'autorisation : mot de passe demandé une seule fois" = "Installer le service d'autorisation : mot de passe demandé une seule fois";
+"Service d'autorisation installé (ancienne version)." = "Service d'autorisation installé (ancienne version).";
+"Service d'autorisation installé : plus de mot de passe à chaque branchement." = "Service d'autorisation installé : plus de mot de passe à chaque branchement.";
+"Mettre à jour…" = "Mettre à jour…";
+"Désinstaller…" = "Désinstaller…";
+"Installer le service d'autorisation ?" = "Installer le service d'autorisation ?";
+"Installer" = "Installer";
+"macOS demandera votre mot de passe une seule fois. Un petit service système sera installé dans /Library : il ne sait faire qu'une chose, libérer le scanner DS-720D du pilote de stockage de macOS, et seulement quand cette app le demande. Tout programme de ce Mac pourra aussi le lui demander. Vous pouvez le désinstaller ici à tout moment." = "macOS demandera votre mot de passe une seule fois. Un petit service système sera installé dans /Library : il ne sait faire qu'une chose, libérer le scanner DS-720D du pilote de stockage de macOS, et seulement quand cette app le demande. Tout programme de ce Mac pourra aussi le lui demander. Vous pouvez le désinstaller ici à tout moment.";
+"Brother Portable Scanner va installer son service d'autorisation pour le scanner DS-720D." = "Brother Portable Scanner va installer son service d'autorisation pour le scanner DS-720D.";
+"Brother Portable Scanner va désinstaller son service d'autorisation." = "Brother Portable Scanner va désinstaller son service d'autorisation.";
+"Le service d'autorisation n'a pas pu être installé. Rien n'a été modifié." = "Le service d'autorisation n'a pas pu être installé. Rien n'a été modifié.";
+"Le service d'autorisation n'a pas pu être désinstallé." = "Le service d'autorisation n'a pas pu être désinstallé.";
+
+/* Fenêtre Prérequis adaptée au moteur natif */
+"Aucun scanner détecté. Branchez un DS-720D, ou installez le pilote de votre scanner Brother." = "Aucun scanner détecté. Branchez un DS-720D, ou installez le pilote de votre scanner Brother.";
+"Branchez votre scanner pour commencer." = "Branchez votre scanner pour commencer.";
+"Rien à installer" = "Rien à installer";
+"Aucun logiciel Brother n'est nécessaire pour ce modèle : l'app le pilote directement (moteur natif, expérimental). Branchez le scanner, puis cliquez sur Vérifier à nouveau." = "Aucun logiciel Brother n'est nécessaire pour ce modèle : l'app le pilote directement (moteur natif, expérimental). Branchez le scanner, puis cliquez sur Vérifier à nouveau.";
+"Pour un autre scanner Brother, le pilote du fabricant est nécessaire :" = "Pour un autre scanner Brother, le pilote du fabricant est nécessaire :";
+"Le scanner est réservé au moteur sans pilote Brother. Pour utiliser le pilote Brother, débranchez puis rebranchez le scanner." = "Le scanner est réservé au moteur sans pilote Brother. Pour utiliser le pilote Brother, débranchez puis rebranchez le scanner.";

@@ -5,6 +5,11 @@
 #   - Contents/Helpers/twainscan    : moteur de scan, binaire universel. L'app le lance en
 #                                     natif ou en Intel (Rosetta) selon le pilote TWAIN du
 #                                     scanner ; celui du Brother DS-720D n'existe qu'en Intel.
+#   - Contents/Helpers/novascan     : moteur natif expérimental pour le Brother DS-720D,
+#                                     sans pilote ni extension Brother, sans Rosetta.
+#   - Contents/Helpers/novaprepared : service d'autorisation facultatif du moteur natif.
+#                                     Jamais installé par ce script : seulement depuis
+#                                     l'app, à la demande de l'utilisateur.
 #   - Contents/Resources/AppIcon.icns : icône de l'app
 #   - Contents/Resources/*.lproj    : traductions (français, anglais, espagnol, allemand,
 #                                     italien). L'app suit la langue de macOS ; anglais
@@ -78,6 +83,21 @@ xcrun clang -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -O2 -fobjc-arc \
   -framework Cocoa -framework CoreServices -framework ImageIO -framework TWAIN \
   -o "$APP/Contents/Helpers/twainscan"
 
+echo "==> Moteur natif DS-720D (universel : x86_64 + arm64)"
+xcrun clang -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -O2 -fobjc-arc \
+  -Wall -Wextra -Wno-unused-parameter \
+  Helper/novascan.m \
+  -framework Foundation -framework CoreGraphics -framework ImageIO \
+  -framework IOKit -framework IOUSBHost \
+  -o "$APP/Contents/Helpers/novascan"
+
+echo "==> Service d'autorisation du moteur natif (universel)"
+xcrun clang -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -O2 -fobjc-arc \
+  -Wall -Wextra -Wno-unused-parameter \
+  Helper/novaprepared.m \
+  -framework Foundation -framework IOKit -framework IOUSBHost \
+  -o "$APP/Contents/Helpers/novaprepared"
+
 echo "==> Interface SwiftUI (${ARCHS[*]})"
 SLICES=()
 for arch in "${ARCHS[@]}"; do
@@ -125,6 +145,8 @@ PLIST
 
 echo "==> Signature locale (ad hoc)"
 codesign --force --sign - "$APP/Contents/Helpers/twainscan"
+codesign --force --sign - "$APP/Contents/Helpers/novascan"
+codesign --force --sign - --identifier io.github.10yar.BrotherPortableScanner.usbprepare "$APP/Contents/Helpers/novaprepared"
 codesign --force --sign - "$APP"
 
 echo

@@ -30,6 +30,7 @@ final class ScanModel: ObservableObject {
 
     enum ScannerState: Equatable {
         case unknown, checking, ready, unavailable
+        case needsAuthorization   // moteur natif : étape administrateur à faire
     }
 
     @Published var pages: [ScannedPage] = []
@@ -41,11 +42,13 @@ final class ScanModel: ObservableObject {
     @Published var duplexAvailable = true
     /// Scanners utilisables : un par pilote TWAIN installé.
     @Published var sources: [ScannerSource] = []
-    @Published var selectedSourceName: String = UserDefaults.standard.string(forKey: "scan.source") ?? "" {
-        didSet {
-            guard selectedSourceName != oldValue else { return }
-            UserDefaults.standard.set(selectedSourceName, forKey: "scan.source")
-        }
+    @Published var selectedSourceName: String = UserDefaults.standard.string(forKey: "scan.source") ?? ""
+
+    /// Le scanner que l'utilisateur a choisi en dernier. Mémorisé à part de la
+    /// sélection courante : débrancher le scanner ne doit pas faire oublier ce choix.
+    private var preferredSourceName: String {
+        get { UserDefaults.standard.string(forKey: "scan.source") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "scan.source") }
     }
     @Published var alertMessage: String?
     @Published var savedURLs: [URL] = []
@@ -56,6 +59,9 @@ final class ScanModel: ObservableObject {
     @Published var showRequirements = false
     @Published var installingRosetta = false
     @Published var rosettaInstallFailed = false
+    @Published var authorizing = false
+    /// Service d'autorisation facultatif du moteur natif (évite le mot de passe à chaque branchement).
+    @Published var serviceState = NativeService.state
 
     private let scanEngine = ScanEngine()
     private let statusEngine = ScanEngine()
@@ -79,7 +85,10 @@ final class ScanModel: ObservableObject {
     }
 
     var isBusy: Bool { phase != .idle }
-    var canStart: Bool { phase == .idle && scannerState != .checking && selectedSource != nil }
+    var canStart: Bool {
+        phase == .idle && scannerState != .checking && scannerState != .needsAuthorization
+            && !authorizing && selectedSource != nil
+    }
 
     var selectedSource: ScannerSource? {
         sources.first { $0.name == selectedSourceName }
@@ -96,7 +105,10 @@ final class ScanModel: ObservableObject {
     func refreshScannerStatus(showRequirementsIfMissing: Bool = false) {
         guard phase == .idle, scannerState != .checking else { return }
         requirements = Requirements.check()
-        if showRequirementsIfMissing && !requirements.allMet {
+        serviceState = NativeService.state
+        // Pas de fenêtre au lancement pour qui utilise le moteur natif : il n'a rien
+        // à installer, son scanner est simplement débranché.
+        if showRequirementsIfMissing && !requirements.allMet && preferredSourceName != ScannerSource.nativeDS720D.name {
             showRequirements = true
         }
         scannerState = .checking
@@ -104,12 +116,18 @@ final class ScanModel: ObservableObject {
         discoverSources { [weak self] found, problem in
             guard let self else { return }
             self.sources = found
-            if !found.contains(where: { $0.name == self.selectedSourceName }) {
+            let preferred = self.preferredSourceName
+            if found.contains(where: { $0.name == preferred }) {
+                self.selectedSourceName = preferred
+            } else if !found.contains(where: { $0.name == self.selectedSourceName }) {
                 self.selectedSourceName = found.first?.name ?? ""
+                if preferred.isEmpty { self.preferredSourceName = self.selectedSourceName }
             }
             guard self.selectedSource != nil else {
                 self.scannerState = .unavailable
-                self.scannerText = problem ?? L("Aucun pilote de scanner TWAIN n'est installé. Installez le pilote du fabricant (pour un Brother DSmobile : il est livré avec DSmobileCapture).")
+                self.scannerText = self.requirements.driverInstalled
+                    ? (problem ?? L("Scanner introuvable. Vérifiez qu'il est branché et allumé."))
+                    : L("Aucun scanner détecté. Branchez un DS-720D, ou installez le pilote de votre scanner Brother.")
                 return
             }
             self.checkSelectedSource()
@@ -139,22 +157,40 @@ final class ScanModel: ObservableObject {
     func selectSource(_ name: String) {
         guard phase == .idle, scannerState != .checking, name != selectedSourceName else { return }
         selectedSourceName = name
+        preferredSourceName = name
         scannerState = .checking
         scannerText = L("Recherche du scanner…")
         checkSelectedSource()
     }
 
+    /// Vrai si le scanner choisi passe par le pilote Brother alors que le DS-720D
+    /// est réservé au moteur natif. Lancer le pilote dans cet état ferait apparaître
+    /// sa fenêtre « Initialize failed » et le laisserait bloqué.
+    private func blockedByNativeReservation(_ source: ScannerSource) -> Bool {
+        source.isBrotherDS720DDriver && NativeService.scannerReservedForNativeEngine
+    }
+
+    private var nativeReservationMessage: String {
+        L("Le scanner est réservé au moteur sans pilote Brother. Pour utiliser le pilote Brother, débranchez puis rebranchez le scanner.")
+    }
+
     private func checkSelectedSource() {
         guard let source = selectedSource else { return }
-        statusEngine.run(arguments: ["status", "--source", source.name], arch: source.arch) { [weak self] event in
+        if blockedByNativeReservation(source) {
+            scannerState = .unavailable
+            scannerText = nativeReservationMessage
+            return
+        }
+        let arguments = source.isNative ? ["status"] : ["status", "--source", source.name]
+        statusEngine.run(arguments: arguments, arch: source.arch, tool: source.tool) { [weak self] event in
             guard let self else { return }
             switch event {
             case .status(_, _, let duplex):
                 self.scannerState = .ready
                 self.scannerText = L("%@ connecté", source.displayName)
                 self.duplexAvailable = duplex
-            case .failure(_, let message):
-                self.scannerState = .unavailable
+            case .failure(let code, let message):
+                self.scannerState = code == "needs_prepare" ? .needsAuthorization : .unavailable
                 self.scannerText = message
             default:
                 break
@@ -162,11 +198,88 @@ final class ScanModel: ObservableObject {
         }
     }
 
+    /// Étape administrateur du moteur natif : macOS demande le mot de passe, puis
+    /// l'outil détache le pilote de stockage du scanner. Rien d'autre n'est fait
+    /// avec ces droits, et l'effet cesse au débranchement du scanner.
+    func authorizeNativeScanner() {
+        runNativeToolAsAdministrator(
+            command: "prepare", expecting: "prepared",
+            prompt: L("Brother Portable Scanner doit libérer le scanner DS-720D du pilote de stockage de macOS."),
+            failure: L("L'autorisation a échoué. Débranchez puis rebranchez le scanner et réessayez."))
+    }
+
+    /// Installe le service d'autorisation : un seul mot de passe, puis plus aucun.
+    func installAuthorizationService() {
+        runNativeToolAsAdministrator(
+            command: "install-service", expecting: "service_installed",
+            prompt: L("Brother Portable Scanner va installer son service d'autorisation pour le scanner DS-720D."),
+            failure: L("Le service d'autorisation n'a pas pu être installé. Rien n'a été modifié."))
+    }
+
+    func uninstallAuthorizationService() {
+        runNativeToolAsAdministrator(
+            command: "uninstall-service", expecting: "service_removed",
+            prompt: L("Brother Portable Scanner va désinstaller son service d'autorisation."),
+            failure: L("Le service d'autorisation n'a pas pu être désinstallé."))
+    }
+
+    /// Lance une commande fixe du moteur natif avec les droits administrateur.
+    /// C'est macOS qui demande le mot de passe ; l'app ne le voit jamais.
+    private func runNativeToolAsAdministrator(command: String, expecting marker: String, prompt: String, failure: String) {
+        guard !authorizing, phase == .idle else { return }
+        authorizing = true
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = [
+            "-e", "on run argv",
+            "-e", "do shell script (quoted form of item 1 of argv) & \" \" & (item 2 of argv) with prompt (item 3 of argv) with administrator privileges",
+            "-e", "end run",
+            "--", ScanEngine.helperURL(.native).path, command, prompt,
+        ]
+        let output = Pipe(), errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        process.terminationHandler = { [weak self] finished in
+            let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let problem = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let succeeded = finished.terminationStatus == 0 && text.contains("\"" + marker + "\"")
+            // -128 : l'utilisateur a fermé la demande de mot de passe. Ce n'est pas une erreur.
+            let cancelled = problem.contains("-128")
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.authorizing = false
+                if !succeeded && !cancelled { self.alertMessage = failure }
+                self.serviceState = NativeService.state
+                self.scannerState = .unknown
+                self.refreshScannerStatus()
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            authorizing = false
+            alertMessage = failure
+        }
+    }
+
     /// Liste les pilotes chargeables en natif, puis ceux qui demandent le mode Intel.
     /// Un pilote disponible dans les deux modes est utilisé en natif.
+    /// Quand un DS-720D est branché, le moteur natif le prend en charge et remplace
+    /// l'entrée du pilote Brother : un seul scanner dans la liste, sans rien de Brother.
     private func discoverSources(completion: @escaping ([ScannerSource], String?) -> Void) {
         var found: [ScannerSource] = []
         var problem: String?
+        let nativeCapable = requirements.nativeCapable
+        let finish: () -> Void = {
+            var all = found
+            if nativeCapable {
+                if !ScannerSource.showsBrotherDriverForDS720D {
+                    all.removeAll { $0.isBrotherDS720DDriver }
+                }
+                all.insert(.nativeDS720D, at: 0)
+            }
+            completion(all, all.isEmpty ? problem : nil)
+        }
 
         func list(_ arch: HelperArch, then next: @escaping () -> Void) {
             listEngine.run(arguments: ["list"], arch: arch) { event in
@@ -186,9 +299,9 @@ final class ScanModel: ObservableObject {
         }
 
         #if arch(arm64)
-        list(.native) { list(.intel) { completion(found, found.isEmpty ? problem : nil) } }
+        list(.native) { list(.intel) { finish() } }
         #else
-        list(.intel) { completion(found, found.isEmpty ? problem : nil) }
+        list(.intel) { finish() }
         #endif
     }
 
@@ -196,6 +309,12 @@ final class ScanModel: ObservableObject {
 
     func startScan(mode: String, dpi: Int, duplex: Bool) {
         guard canStart, let source = selectedSource else { return }
+        if blockedByNativeReservation(source) {
+            scannerState = .unavailable
+            scannerText = nativeReservationMessage
+            alertMessage = nativeReservationMessage
+            return
+        }
         sessionNumber += 1
         sessionPages = 0
         let dir = workRoot.appendingPathComponent("session-\(sessionNumber)")
@@ -208,10 +327,10 @@ final class ScanModel: ObservableObject {
 
         phase = .opening
         statusText = L("Connexion au scanner…")
-        var arguments = ["scan", "--source", source.name, "--mode", mode, "--dpi", String(dpi),
-                         "--wait", "60", "--out", dir.path]
+        var arguments = ["scan", "--mode", mode, "--dpi", String(dpi), "--wait", "60", "--out", dir.path]
+        if !source.isNative { arguments += ["--source", source.name] }
         if duplex && duplexAvailable { arguments.append("--duplex") }
-        scanEngine.run(arguments: arguments, arch: source.arch) { [weak self] event in
+        scanEngine.run(arguments: arguments, arch: source.arch, tool: source.tool) { [weak self] event in
             self?.handle(event)
         }
     }
@@ -279,8 +398,11 @@ final class ScanModel: ObservableObject {
                               many: "Session interrompue. %d pages conservées.")
                     : L("Le scan a échoué.")
             }
-            if ["busy", "open", "offline", "hang", "no_driver", "no_source", "rosetta"].contains(code) {
+            if ["busy", "open", "offline", "hang", "no_driver", "no_source", "rosetta", "in_use", "usb", "locked"].contains(code) {
                 scannerState = .unavailable
+                scannerText = message
+            } else if code == "needs_prepare" {
+                scannerState = .needsAuthorization
                 scannerText = message
             }
             alertMessage = message

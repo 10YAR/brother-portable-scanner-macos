@@ -12,6 +12,7 @@ struct ContentView: View {
 
     @State private var baseName = ContentView.defaultName()
     @State private var confirmClear = false
+    @State private var confirmServiceInstall = false
     @State private var language = AppLanguage.current
     @State private var pendingLanguage: String?
 
@@ -57,6 +58,12 @@ struct ContentView: View {
             Text(model.hasUnsavedPages
                  ? L("L'app va redémarrer pour appliquer la langue. Les pages non enregistrées seront perdues.")
                  : L("L'app va redémarrer pour appliquer la langue."))
+        }
+        .alert("Installer le service d'autorisation ?", isPresented: $confirmServiceInstall) {
+            Button("Installer") { model.installAuthorizationService() }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("macOS demandera votre mot de passe une seule fois. Un petit service système sera installé dans /Library : il ne sait faire qu'une chose, libérer le scanner DS-720D du pilote de stockage de macOS, et seulement quand cette app le demande. Tout programme de ce Mac pourra aussi le lui demander. Vous pouvez le désinstaller ici à tout moment.")
         }
         .confirmationDialog("Effacer toutes les pages ?", isPresented: $confirmClear) {
             Button("Effacer les pages", role: .destructive) {
@@ -106,6 +113,19 @@ struct ContentView: View {
                 .buttonStyle(.borderless)
                 .help("Vérifier à nouveau le scanner")
                 .disabled(model.isBusy || model.scannerState == .checking)
+            }
+
+            if model.scannerState == .needsAuthorization {
+                Button {
+                    model.authorizeNativeScanner()
+                } label: {
+                    Label(model.authorizing ? L("Autorisation en cours…") : L("Autoriser…"), systemImage: "lock.open")
+                }
+                .disabled(model.isBusy || model.authorizing)
+            }
+
+            if model.selectedSource?.isNative == true {
+                nativeServiceRow
             }
 
             if !model.requirements.allMet {
@@ -198,10 +218,41 @@ struct ContentView: View {
         }
     }
 
+    /// Service d'autorisation du moteur natif : proposer de l'installer, ou de le retirer.
+    @ViewBuilder private var nativeServiceRow: some View {
+        switch model.serviceState {
+        case .notInstalled:
+            Button("Ne plus demander…") { confirmServiceInstall = true }
+                .buttonStyle(.link)
+                .font(.callout)
+                .disabled(model.isBusy || model.authorizing)
+                .help("Installer le service d'autorisation : mot de passe demandé une seule fois")
+        case .installed, .outdated:
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.serviceState == .outdated
+                     ? L("Service d'autorisation installé (ancienne version).")
+                     : L("Service d'autorisation installé : plus de mot de passe à chaque branchement."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    if model.serviceState == .outdated {
+                        Button("Mettre à jour…") { model.installAuthorizationService() }
+                    }
+                    Button("Désinstaller…") { model.uninstallAuthorizationService() }
+                }
+                .buttonStyle(.link)
+                .font(.callout)
+                .disabled(model.isBusy || model.authorizing)
+            }
+        }
+    }
+
     private var scannerColor: Color {
         switch model.scannerState {
         case .ready: return .green
         case .unavailable: return .red
+        case .needsAuthorization: return .orange
         case .checking, .unknown: return .gray
         }
     }
